@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / ${{ matrix.cxx }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, cxx: g++ }
+          - { os: ubuntu-latest, cxx: clang++ }
+          - { os: macos-latest, cxx: clang++ }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build -j4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Benchmark
+        run: ./build/quill examples/fib.ql
+
+  # Runs the garbage collector on every single allocation, under AddressSanitizer
+  # and UndefinedBehaviorSanitizer, so a missing GC root or use-after-free fails
+  # the build instead of hiding until a collection happens at the wrong moment.
+  gc-stress-sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DQUILL_STRESS_GC=ON -DQUILL_SANITIZE=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build -j4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
